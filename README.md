@@ -35,22 +35,23 @@ This module does it with a single O(n) scanner. No AST, no dependencies, every s
 
 ## Benchmarks
 
-vs. PostCSS `parse()` + `walkRules()`:
+PostCSS only handles CSS — each additional syntax needs its own plugin (`postcss-scss`, `postcss-less`, `postcss-sass`, `postcss-styl`, `sugarss`), and you have to detect which one to use per file. This module handles all of them with one function.
 
-| | css-class-positions | PostCSS |
+| | css-class-positions | PostCSS approach |
 | :--- | ---: | ---: |
-| Install size | **36 KB** (1 package) | 976 KB (7 packages) |
+| Install size | **36 KB** (0 deps) | 976 KB+ (core + syntax plugins) |
+| Syntaxes | All, auto-detected | 1 per plugin, manual selection |
 
-| Input | css-class-positions | PostCSS | Speedup |
-| :--- | ---: | ---: | ---: |
-| CSS, 50 classes | 52 µs | 111 µs | **2.1x** |
-| CSS, 500 classes | 478 µs | 1.16 ms | **2.4x** |
-| CSS, 5000 classes | 4.9 ms | 12.6 ms | **2.6x** |
-| SCSS, 50 classes | 107 µs | 237 µs | **2.2x** |
-| SCSS, 500 classes | 1.08 ms | 2.60 ms | **2.4x** |
-| Less, 50 classes | 81 µs | 501 µs | **6.2x** |
+| Input | css-class-positions | PostCSS `parse()` + `walkRules()` |
+| :--- | ---: | ---: |
+| CSS, 50 classes | 52 µs | 111 µs (**2.1x** slower) |
+| CSS, 500 classes | 478 µs | 1.16 ms (**2.4x**) |
+| CSS, 5000 classes | 4.9 ms | 12.6 ms (**2.6x**) |
+| SCSS, 50 classes | 107 µs | 237 µs (**2.2x**, via postcss-scss) |
+| SCSS, 500 classes | 1.08 ms | 2.60 ms (**2.4x**) |
+| Less, 50 classes | 81 µs | 501 µs (**6.2x**, via postcss-less) |
 
-<sub>Speed: [mitata](https://github.com/evanwashere/mitata), Apple M2 Max, Node 24.11.1. Run `pnpm bench` to reproduce.</sub>
+<sub>[mitata](https://github.com/evanwashere/mitata), Apple M2 Max, Node 24.11.1. Run `pnpm bench` to reproduce.</sub>
 
 ## API
 
