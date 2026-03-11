@@ -152,6 +152,97 @@ const isLessVariableColon = (
 	return false;
 };
 
+const isAtRuleContinuationKeyword = (
+	css: string,
+	index: number,
+	keyword: string,
+) => (
+	startsWithIgnoreAsciiCase(css, index, keyword)
+	&& !isIdentifierChar(css.codePointAt(index + keyword.length))
+);
+
+const isDefiniteHeaderContinuation = (
+	css: string,
+	index: number,
+	lastNonWhitespace: string,
+) => (
+	lastNonWhitespace === ','
+	|| css[index] === '('
+	|| css[index] === ','
+	|| css[index] === '"'
+	|| css[index] === "'"
+	|| isAtRuleContinuationKeyword(css, index, 'and')
+	|| isAtRuleContinuationKeyword(css, index, 'or')
+	|| isAtRuleContinuationKeyword(css, index, 'not')
+	|| isAtRuleContinuationKeyword(css, index, 'to')
+);
+
+const isAtRuleHeaderSelectorBreak = (
+	atRuleName: string,
+	semicolonOnly: boolean,
+	ch: string | undefined,
+) => (
+	!semicolonOnly
+	&& atRuleName !== 'nest'
+	&& (ch === '.' || ch === '&' || ch === '#' || ch === '@')
+);
+
+const isIndentedAtRuleContinuation = (
+	css: string,
+	newlineIndex: number,
+	baseIndent: number,
+) => {
+	let nextIndent = 0;
+	let index = newlineIndex + 1;
+	if (css[newlineIndex] === '\r' && css[index] === '\n') {
+		index += 1;
+	}
+	while (index < css.length && (css[index] === ' ' || css[index] === '\t')) {
+		nextIndent += 1;
+		index += 1;
+	}
+	return nextIndent > baseIndent;
+};
+
+const hasTier3HeaderTerminator = (
+	css: string,
+	start: number,
+	atRuleName: string,
+	semicolonOnly: boolean,
+	lineComments: boolean | 'auto',
+) => {
+	let ahead = start;
+	while (ahead < css.length) {
+		while (ahead < css.length && isNewline(css[ahead])) {
+			ahead += 1;
+		}
+		const lineStart = ahead;
+		while (ahead < css.length && (css[ahead] === ' ' || css[ahead] === '\t')) {
+			ahead += 1;
+		}
+		const ch = css[ahead];
+		if (ch === ';' || (!semicolonOnly && ch === '{')) {
+			return true;
+		}
+		if (
+			ahead === lineStart
+			|| isAtRuleHeaderSelectorBreak(atRuleName, semicolonOnly, ch)
+			|| ch === undefined
+		) {
+			return false;
+		}
+		const lineScan = scanLineForTerminator(css, ahead, semicolonOnly, lineComments);
+		ahead = lineScan.end;
+		if (lineScan.found) {
+			return true;
+		}
+		while (ahead < css.length && !isNewline(css[ahead])) {
+			ahead += 1;
+		}
+	}
+	return false;
+};
+
 /*
  * Main scanner. Returns a Map of decoded class name → position of the '.' character.
  * Positions are 1-based. Records the first occurrence of each class (the definition site).
@@ -403,39 +494,17 @@ export const cssClassPositions = (
 					}
 
 					const peek = peekPastTrivia(css, state.i + 1, true, lineComments);
-					// Tier 1: Definite CSS header continuation tokens
-					const keywordAt = (keyword: string) => (
-						startsWithIgnoreAsciiCase(css, peek, keyword)
-					&& !isIdentifierChar(css.codePointAt(peek + keyword.length))
-					);
-					const isDefiniteContinuation = lastNonWs === ','
-					|| css[peek] === '('
-					|| css[peek] === ','
-					|| css[peek] === '"'
-					|| css[peek] === "'"
-					|| keywordAt('and')
-					|| keywordAt('or')
-					|| keywordAt('not')
-					|| keywordAt('to');
+					const isDefiniteContinuation = isDefiniteHeaderContinuation(css, peek, lastNonWs);
 					if (!isDefiniteContinuation) {
-					// Indented syntax (.sass/.styl/.sss): only tier 1 tokens
-					// continue headers — everything else is a new statement.
+						// Indented syntax (.sass/.styl/.sss): only tier 1 tokens
+						// continue headers — everything else is a new statement.
 						if (indentedSyntax === true) {
 							break;
 						}
 						// Sass indent check: for semicolonOnly at-rules, deeper-
 						// indented lines are arguments, not new selectors.
 						if (semicolonOnly) {
-							let nextIndent = 0;
-							let j = state.i + 1;
-							if (css[state.i] === '\r' && css[j] === '\n') {
-								j += 1;
-							}
-							while (j < css.length && (css[j] === ' ' || css[j] === '\t')) {
-								nextIndent += 1;
-								j += 1;
-							}
-							if (nextIndent <= atRuleIndent) {
+							if (!isIndentedAtRuleContinuation(css, state.i, atRuleIndent)) {
 								break;
 							}
 							// Deeper indent = args, continue scanning
@@ -448,56 +517,22 @@ export const cssClassPositions = (
 						// For statement-only at-rules (@apply, @import, @custom-*),
 						// .className is valid header content (references, not definitions).
 						const peekChar = css[peek];
-						// @nest headers contain selectors — don't break on selector chars
-						if (!semicolonOnly && atRuleName !== 'nest' && (peekChar === '.' || peekChar === '&' || peekChar === '#' || peekChar === '@')) {
+						if (isAtRuleHeaderSelectorBreak(atRuleName, semicolonOnly, peekChar)) {
 							break;
 						}
 						// Scan the line for CSS terminators at depth 0.
 						const lineScanResult = scanLineForTerminator(css, peek, semicolonOnly, lineComments);
-						const { found: hasCssTerminator, end: scan } = lineScanResult;
-						if (!hasCssTerminator) {
-						// Tier 3: scan subsequent lines for { or ; to determine if
-						// this is a CSS multi-line header (terminator on a later line).
-						// Stop if we hit a non-indented line or selector start.
-							let ahead = scan;
-							let foundTerminator = false;
-							while (ahead < css.length) {
-								while (ahead < css.length && isNewline(css[ahead])) {
-									ahead += 1;
-								}
-								const lineStart = ahead;
-								while (ahead < css.length && (css[ahead] === ' ' || css[ahead] === '\t')) {
-									ahead += 1;
-								}
-								const ch = css[ahead];
-								// { or ; at start of line = terminator
-								// { only counts for block at-rules (not semicolonOnly)
-								if (ch === ';' || (!semicolonOnly && ch === '{')) {
-									foundTerminator = true;
-									break;
-								}
-								// Non-indented = not a header continuation.
-								// Selector start (. & # @) breaks for block at-rules (except @nest).
-								// semicolonOnly at-rules allow . in headers (class references).
-								const selectorBreak = !semicolonOnly && atRuleName !== 'nest'
-								&& (ch === '.' || ch === '&' || ch === '#' || ch === '@');
-								if (ahead === lineStart || selectorBreak || ch === undefined) {
-									break;
-								}
-								const lineScan = scanLineForTerminator(css, ahead, semicolonOnly, lineComments);
-								ahead = lineScan.end;
-								foundTerminator = lineScan.found;
-								if (foundTerminator) {
-									break;
-								}
-								// Advance past rest of line (// comment may have stopped mid-line)
-								while (ahead < css.length && !isNewline(css[ahead])) {
-									ahead += 1;
-								}
-							}
-							if (!foundTerminator) {
-								break;
-							}
+						if (
+							!lineScanResult.found
+							&& !hasTier3HeaderTerminator(
+								css,
+								lineScanResult.end,
+								atRuleName,
+								semicolonOnly,
+								lineComments,
+							)
+						) {
+							break;
 						}
 					}
 					advance(css, state);

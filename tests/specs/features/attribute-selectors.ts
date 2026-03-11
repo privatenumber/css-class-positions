@@ -1,5 +1,5 @@
 import { describe, test, expect } from 'manten';
-import { cssClassPositions } from '../../src/index.ts';
+import { cssClassPositions } from '../../../src/index.ts';
 
 describe('attribute selectors', () => {
 	test('attribute selector unquoted dot value', () => {

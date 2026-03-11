@@ -1,5 +1,5 @@
 import { describe, test, expect } from 'manten';
-import { cssClassPositions } from '../../src/index.ts';
+import { cssClassPositions } from '../../../src/index.ts';
 
 describe('at-rules (general behavior)', () => {
 	test('tier 2 scan does not match ; inside string', () => {

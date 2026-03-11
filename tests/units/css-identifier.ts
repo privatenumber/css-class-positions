@@ -153,5 +153,24 @@ describe('css-identifier', () => {
 			const result = readCssIdentifier(String.raw`foo\.bar rest`, 0);
 			expect(result.name).toBe('foo.bar');
 		});
+
+		test('ASCII prefix falls back to escaped slow path', () => {
+			const result = readCssIdentifier(String.raw`foo\41bar rest`, 0);
+			expect(result.name).toBe('foo䆺r');
+			expect(result.end).toBe(9);
+		});
+
+		test('ASCII prefix falls back to non-ASCII slow path', () => {
+			const result = readCssIdentifier('fooébar rest', 0);
+			expect(result.name).toBe('fooébar');
+			expect(result.end).toBe(7);
+		});
+
+		test(String.raw`ASCII prefix falls back when escape consumes \n`, () => {
+			const result = readCssIdentifier('foo\\41\nbar rest', 0);
+			expect(result.name).toBe('fooAbar');
+			expect(result.consumedNewlines).toBe(1);
+			expect(result.lastNewlineEndIndex).toBe(7);
+		});
 	});
 });
